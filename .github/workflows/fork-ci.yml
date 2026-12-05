@@ -31,8 +31,8 @@ jobs:
       - name: clippy, all targets
         if: always()
         shell: bash
-        run: cargo clippy --locked -p lightcraft-engine --all-targets --no-deps -- -D warnings
-      - name: library tests
+        run: cargo clippy --locked -p lightcraft-engine -p lightcraft-pipeline -p lightcraft-cli --all-targets --no-deps -- -D warnings
+      - name: tests
         if: always()
         shell: bash
-        run: cargo test --locked -p lightcraft-engine --lib
+        run: cargo test --locked --no-fail-fast -p lightcraft-engine -p lightcraft-pipeline -p lightcraft-cli
