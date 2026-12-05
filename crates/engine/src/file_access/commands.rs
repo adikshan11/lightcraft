@@ -17,7 +17,8 @@ pub enum Policy {
     /// (`docs/mcp.md`).
     NoPaths,
     /// These parameters name files or folders. A dot goes into an object; a value may be one string
-    /// or a list of them, at any depth.
+    /// or a list of them, at any depth. A name ending in `[0]` is a list of rows whose first cell is
+    /// the path, as in `[[path, size]]`; the other cells are not paths.
     Paths(&'static [(&'static str, Access)]),
     /// Refused while roots are in force, for this reason.
     Refused(&'static str),
@@ -25,6 +26,8 @@ pub enum Policy {
 
 /// The commands with paths among their parameters (`app.export` is the MCP server's own).
 const PATHS: &[(&str, &[(&str, Access)])] = &[
+    ("aiDefringe.models.inspect", &[("path", Read)]),
+    ("aiDefringe.models.install", &[("path", Read)]),
     ("app.export", &[("path", Write), ("dir", Write), ("watermark.image", Read)]),
     ("curve.exportPresets", &[("path", Write)]),
     ("curve.importPresets", &[("path", Read), ("paths", Read)]),
@@ -43,7 +46,7 @@ const PATHS: &[(&str, &[(&str, Access)])] = &[
     ("keyword.export", &[("path", Write)]),
     ("keyword.import", &[("path", Read)]),
     ("library.autoImport", &[("folder", Read)]),
-    ("library.autoImportScan", &[("listing", Read)]),
+    ("library.autoImportScan", &[("listing[0]", Read)]),
     ("library.browse", &[("path", Read)]),
     ("library.findMissing", &[("folder", Read)]),
     ("library.import", &[("paths", Read), ("destination", Write)]),
@@ -58,6 +61,7 @@ const PATHS: &[(&str, &[(&str, Access)])] = &[
     ("merge.hdr", &[("previewPath", Write)]),
     ("merge.hdrPanorama", &[("previewPath", Write)]),
     ("merge.panorama", &[("previewPath", Write)]),
+    ("map.trackLog", &[("path", Read)]),
     ("metadata.downloadPlaceNames", &[("dataset", Write)]),
     ("metadata.placeNamesStatus", &[("dataset", Read)]),
     ("metadata.reverseGeocode", &[("dataset", Read)]),
@@ -73,7 +77,7 @@ const PATHS: &[(&str, &[(&str, Access)])] = &[
     ("print.template.import", &[("path", Read)]),
     ("profile.import", &[("paths", Read)]),
     ("slideshow.export", &[("path", Write)]),
-    ("slideshow.overlays", &[("identityPlate.image", Read)]),
+    ("slideshow.overlays", &[("identityPlate.image", Read), ("watermark.image", Read)]),
     ("slideshow.preview", &[("path", Write)]),
     ("slideshow.templates.export", &[("path", Write)]),
     ("slideshow.templates.import", &[("path", Read)]),
@@ -85,6 +89,13 @@ const REFUSED: &[(&str, &str)] =
 const NO_PATHS: &[&str] = &[
     "activity.cancel",
     "activity.list",
+    "aiDefringe.clear",
+    "aiDefringe.make",
+    "aiDefringe.models.remove",
+    "aiDefringe.pump",
+    "aiDefringe.retry",
+    "aiDefringe.status",
+    "aiDefringe.toggle",
     "album.addPhotos",
     "album.clearQuick",
     "album.create",
@@ -132,6 +143,8 @@ const NO_PATHS: &[&str] = &[
     "denoise.models.remove",
     "denoise.models.select",
     "denoise.models.test",
+    "denoise.photo.info",
+    "denoise.photo.model",
     "denoise.pump",
     "denoise.queue",
     "denoise.settings",
@@ -272,6 +285,20 @@ const NO_PATHS: &[&str] = &[
     "library.toggleFilters",
     "library.up",
     "library.xmpPreferences",
+    "map.cacheInfo",
+    "map.clearCache",
+    "map.filterPhotos",
+    "map.location.add",
+    "map.location.photos",
+    "map.location.remove",
+    "map.location.update",
+    "map.locations",
+    "map.providers",
+    "map.savedLocations.create",
+    "map.savedLocations.delete",
+    "map.savedLocations.list",
+    "map.setEsriKey",
+    "map.tileSource",
     "mask.add",
     "mask.addComponent",
     "mask.adjust",
@@ -309,6 +336,7 @@ const NO_PATHS: &[&str] = &[
     "photo.addToLibrary",
     "photo.allMetadata",
     "photo.analyze",
+    "photo.clearGps",
     "photo.clearLabel",
     "photo.convertToDng",
     "photo.copyMetadata",
@@ -325,6 +353,7 @@ const NO_PATHS: &[&str] = &[
     "photo.increaseRating",
     "photo.inspect",
     "photo.label",
+    "photo.moveToBurst",
     "photo.pasteMetadata",
     "photo.pick",
     "photo.rate",
@@ -332,6 +361,7 @@ const NO_PATHS: &[&str] = &[
     "photo.readMetadataFromFile",
     "photo.reject",
     "photo.reload",
+    "photo.removeGps",
     "photo.removeRegion",
     "photo.rename",
     "photo.renamePreview",
@@ -341,6 +371,7 @@ const NO_PATHS: &[&str] = &[
     "photo.rotateRight",
     "photo.saveMetadataToFile",
     "photo.setCaptureTime",
+    "photo.setGps",
     "photo.setMeta",
     "photo.setRegion",
     "photo.smartPreview",
@@ -373,7 +404,11 @@ const NO_PATHS: &[&str] = &[
     "prefs.backgroundPrep",
     "prefs.setBackgroundPrep",
     "print.template.delete",
+    "print.template.folder.create",
+    "print.template.folder.delete",
+    "print.template.folder.rename",
     "print.template.list",
+    "print.template.move",
     "print.template.save",
     "profile.deleteCamera",
     "profile.deleteImported",
@@ -388,6 +423,7 @@ const NO_PATHS: &[&str] = &[
     "segment.model.download",
     "segment.model.status",
     "segment.prepare",
+    "segment.settings",
     "slideshow.exportStatus",
     "slideshow.layout",
     "slideshow.playback",
@@ -448,16 +484,53 @@ pub fn check_command(id: &str, params: &Value) -> Result<(), String> {
         Some(Policy::NoPaths) => Ok(()),
         Some(Policy::Paths(paths)) => {
             for (name, access) in paths {
+                let (name, first_cells) = name.strip_suffix("[0]").map_or((*name, false), |n| (n, true));
                 let mut at = Some(params);
                 for part in name.split('.') {
                     at = at.and_then(|v| v.get(part));
                 }
-                if let Some(value) = at {
-                    check_value(value, *access, MAX_DEPTH)?;
+                match (at, first_cells) {
+                    // a folder that new files are made in: a link to one is judged by where it leads
+                    (Some(Value::String(dir)), false) if CONTAINERS.contains(&(id, name)) => {
+                        if !dir.is_empty() {
+                            super::check_write_container(dir)?;
+                            let trimmed = dir.trim();
+                            if trimmed != dir && !trimmed.is_empty() {
+                                super::check_write_container(trimmed)?;
+                            }
+                        }
+                    }
+                    (Some(rows), true) => check_rows(rows, *access)?,
+                    (Some(value), false) => check_value(value, *access, MAX_DEPTH)?,
+                    (None, _) => {}
                 }
             }
             Ok(())
         }
+    }
+}
+
+/// Parameters (command, name) that name a folder new files are made in, checked as one rather than as a file to write:
+/// a link to a folder is judged by where it leads, so an alias of the write root is the write root.
+pub const CONTAINERS: &[(&str, &str)] = &[
+    ("library.import", "destination"),
+    ("app.export", "dir"),
+    ("folder.create", "parent"),
+    ("folder.move", "into"),
+    ("photo.moveToFolder", "folder"),
+    ("photo.editExternal", "dir"),
+];
+
+/// Check the first cell of each row of `rows`, a list of `[path, …]`: the cells after it (a size) are
+/// not paths. A row that isn't a list with a path in front is refused, not skipped.
+fn check_rows(rows: &Value, access: Access) -> Result<(), String> {
+    match rows {
+        Value::Null => Ok(()),
+        Value::Array(rows) => rows.iter().try_for_each(|row| match row.as_array().and_then(|cells| cells.first()) {
+            Some(path) => check_value(path, access, MAX_DEPTH),
+            None => Err("automation command refused: a row must start with a path".into()),
+        }),
+        _ => Err("automation command refused: a path list must be a list".into()),
     }
 }
 
@@ -499,7 +572,15 @@ mod tests {
 
     /// Parameters the documentation calls by a path's name that aren't paths: an album's
     /// `folder?: bool`, a keyword's `into`, the `{folder}` token of a rename template.
-    const NOT_PATHS: &[&str] = &["album.create", "keyword.merge", "photo.rename", "photo.renamePreview"];
+    const NOT_PATHS: &[&str] = &[
+        "album.create",
+        "keyword.merge",
+        "photo.rename",
+        "photo.renamePreview",
+        // `folder` is a Template Browser label, not a path
+        "print.template.move",
+        "print.template.save",
+    ];
 
     /// The input half of a command's parameter text names a path parameter.
     fn documents_a_path(params: &str) -> bool {
@@ -547,8 +628,11 @@ mod tests {
         (base, roots)
     }
 
-    /// `params` with the value at the dotted `name` set to `value`.
+    /// `params` with the value at the dotted `name` set to `value` (a name ending in `[0]`: the
+    /// first cell of the only row, which also holds a size).
     fn with_param(name: &str, value: Value) -> Value {
+        let (name, rows) = name.strip_suffix("[0]").map_or((name, false), |n| (n, true));
+        let value = if rows { json!([[value, 123]]) } else { value };
         name.rsplit('.').fold(value, |inner, part| json!({ part: inner }))
     }
 
@@ -568,6 +652,44 @@ mod tests {
                     assert!(check_command(id, &with_param(name, json!([[outside]]))).is_err(), "{id} {name} in a list");
                     assert!(check_command(id, &with_param(name, json!(format!(" {outside}")))).is_err(), "{id} {name} with a blank");
                 }
+            }
+        });
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A listing of `[path, size]` rows is judged by its paths: a valid one passes, an outside path in any row is refused.
+    #[test]
+    fn a_listing_is_judged_by_its_path_column() {
+        let (base, roots) = roots("listing");
+        let (inside, outside) = (base.join("in/a.jpg").to_string_lossy().into_owned(), base.join("outside/x.jpg").to_string_lossy().into_owned());
+        confine(Some(&roots), || {
+            let scan = |listing: Value| check_command("library.autoImportScan", &json!({"listing": listing}));
+            assert!(scan(json!([[inside, 123], [inside, 0]])).is_ok());
+            assert!(scan(json!([])).is_ok() && scan(Value::Null).is_ok());
+            let refused = scan(json!([[inside, 123], [outside, 456]])).unwrap_err();
+            assert!(refused.contains("automation"), "{refused}");
+            assert!(scan(json!([[]])).unwrap_err().contains("start with a path"));
+            assert!(scan(json!([123])).unwrap_err().contains("start with a path"));
+            assert!(scan(json!("a path")).unwrap_err().contains("must be a list"));
+            assert!(scan(json!([[123, inside]])).is_err(), "a size where the path goes is not a path");
+        });
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A folder that new files are made in may be named by a link to the write root, and not by one that leads out of it.
+    #[cfg(unix)]
+    #[test]
+    fn a_destination_folder_may_alias_the_write_root() {
+        let (base, roots) = roots("container-alias");
+        let (alias, away) = (base.join("outside/alias"), base.join("outside/away"));
+        std::os::unix::fs::symlink(base.join("out"), &alias).unwrap();
+        std::os::unix::fs::symlink(base.join("outside"), &away).unwrap();
+        confine(Some(&roots), || {
+            for (id, name) in CONTAINERS {
+                let at = |dir: &std::path::Path| with_param(name, json!(dir.to_string_lossy()));
+                assert!(check_command(id, &at(&alias)).is_ok(), "{id}.{name}: an alias of the write root");
+                let refused = check_command(id, &at(&away)).unwrap_err();
+                assert!(refused.contains("automation"), "{id}.{name}: {refused}");
             }
         });
         let _ = std::fs::remove_dir_all(&base);
@@ -632,8 +754,11 @@ mod tests {
         "lens_profiles.rs",
         "lensfun_download.rs",
         "lightroom_archive.rs",
-        "lightroom_job.rs",
+        // test fixtures (`#[cfg(test)]` in lib.rs)
+        "lightroom_fixture.rs",
         "lightroom_sqlite.rs",
+        // the map tile cache, in the app's own cache folder
+        "map/cache.rs",
         "memory.rs",
         "model_download.rs",
         "preset_import.rs",
@@ -648,6 +773,8 @@ mod tests {
             "std::fs::write(",
             "std::fs::remove_file(",
             "std::fs::remove_dir(",
+            "std::fs::remove_dir_all(",
+            "std::fs::hard_link(",
             "std::fs::rename(",
             "std::fs::copy(",
             "std::fs::create_dir(",
@@ -660,6 +787,8 @@ mod tests {
             "fs::write(",
             "fs::remove_file(",
             "fs::remove_dir(",
+            "fs::remove_dir_all(",
+            "fs::hard_link(",
             "fs::rename(",
             "fs::copy(",
             "fs::create_dir(",
@@ -767,10 +896,31 @@ mod tests {
             }
             for (func, body) in functions(code) {
                 let qualified = format!("{name}::{func}");
-                // Library smart previews, a private backup unpack, and a staging file this process created.
+                // Library smart previews, a private backup unpack (its sweep, and the folder it removes when dropped),
+                // a staging file this process created, the link or copy of a source `place` has already checked, and a helper of
+                // the face tests' nested module, which the cut at the first test module misses.
                 const LIBRARY_OR_PRIVATE: &[&str] = &[
                     "lightroom_catalog.rs::bytes",
                     "lightroom_backup.rs::sweep",
+                    "lightroom_backup.rs::extract_inner",
+                    // the installed model's folder and this library's correction cache
+                    "aidefringe.rs::installed",
+                    "aidefringe.rs::install",
+                    "aidefringe.rs::remove",
+                    "aidefringe.rs::write",
+                    "aidefringe.rs::read",
+                    "aidefringe.rs::aidefringe_clear",
+                    // the app's own AI mask settings
+                    "segment.rs::set_run_on",
+                    // smart preview headers and folder markers; a custom folder's proxies are checked by the caller
+                    "smart.rs::complete_header",
+                    "smart.rs::marker",
+                    "smart.rs::mark",
+                    "smart.rs::mark_look_checked_with_lens_key",
+                    "smart.rs::invalidate_look_check_for_write",
+                    "lightroom_backup.rs::drop",
+                    "import_move.rs::link_or_copy",
+                    "cmd/face_recognize.rs::finished",
                     "slideshow_export.rs::drop",
                     "smart.rs::check_writable",
                     "smart.rs::files",
