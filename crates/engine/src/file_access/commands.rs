@@ -69,6 +69,8 @@ const PATHS: &[(&str, &[(&str, Access)])] = &[
     ("metadata.fillLocations", &[("dataset", Read)]),
     ("metadata.placeNamesStatus", &[("dataset", Read)]),
     ("metadata.reverseGeocode", &[("dataset", Read)]),
+    // (a demo photo's copy `dir` is checked in `edit_external`, and only when it is used)
+    ("photo.editExternal", &[]),
     ("photo.autoTagTracklog", &[("path", Read)]),
     ("photo.moveToFolder", &[("folder", Write)]),
     ("photo.relink", &[("path", Read)]),
@@ -408,7 +410,6 @@ const NO_PATHS: &[&str] = &[
     "metadata.savePreset",
     "photo.addToLibrary",
     "photo.allMetadata",
-    "photo.editExternal",
     "photo.analyze",
     "photo.chooseLensProfile",
     "photo.clearGps",
